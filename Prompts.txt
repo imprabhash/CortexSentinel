@@ -1,0 +1,32 @@
+1. Create a Streamlit in Snowflake app called Cortex Sentinel in cocothon.public schema
+    It should have a sidebar menu with two options: PII Detection & Masking and SCD Historical Data Generator.
+    PII Detection & Masking returns results as a table, 
+    showing an error message if something goes wrong. Make the text in horizontal layouts slightly smaller with custom styling
+
+2. In the PII Detection & Masking tab, 
+    add dropdowns for Database, Schema, and Table/View selection. 
+    Add a 'Classify Table' button that calls SYSTEM$CLASSIFY on the selected table with auto_tag:false
+
+3. Below the PII classification results, display a grid with columns: 
+    Column, Semantic, Privacy, Confidence, Status masked/Unmasked, 
+    and three action buttons per row Full mask, Partial mask, SHA2 mask. 
+    Each button should: look up the column's DATA_TYPE from INFORMATION_SCHEMA.COLUMNS, 
+    create a masking policy using 
+    CREATE OR REPLACE MASKING POLICY with CASE WHEN IS_ROLE_IN_SESSION('ACCOUNTADMIN'), then ALTER TABLE to attach it. 
+    Full mask returns 'MASKED' for text or NULL otherwise, Partial uses CONCAT('***', RIGHT(val, 4)), SHA2 uses SHA2(val). 
+    Track applied policies in session_state and check existing policies via INFORMATION_SCHEMA.POLICY_REFERENCES on load. 
+    Disable buttons for already-masked columns
+
+4. In the SCD Historical Data Generator page, 
+add input fields for: Target (database, schema, table name), Source (main table as DB.SCHEMA.TABLE, alias, comma-separated primary keys, timestamp column defaulting to '_META_SLT_ACTION_TIMESTAMP'). 
+Add a dynamic Joins section with Add/Remove buttons that stores join count in session_state. 
+Each join expander should have: table, alias (auto-defaulting to b, c, d...), type (left/inner), ON condition, and optional WHERE filter. 
+Add an Output Columns text_area (one per line, supporting alias.col::TYPE AS name syntax)
+
+5. Add a build_scd_sql() function that generates a Point-in-Time SCD Type 2 query using this CTE pattern: 
+ 1. date CTEs per source table extracting PKs + timestamps
+ 2. UNION of all date CTEs
+ 3. stg_pit using windowed MAX to get latest timestamp per source per PK
+ 4. stg_pseudo_change that temporal-joins back to source tables at their PIT timestamps and computes HASH() of all output columns as row_hash
+ 5. stg_delta_records using LAG(row_hash) to filter pseudo-changes
+ 6. final SELECT * EXCLUDE (row_num). Add a 'Preview SQL' button that displays the generated SQL and a 'Generate SCD Table' button that executes it as CREATE OR REPLACE TABLE, shows a preview dataframe and row count metric on success
